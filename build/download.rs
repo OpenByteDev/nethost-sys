@@ -86,6 +86,8 @@ struct PackageInfoCatalogPage<'a> {
 struct PackageInfoCatalogPageEntry<'a> {
     #[serde(rename = "catalogEntry")]
     inner: PackageInfoCatalogEntry<'a>,
+    #[serde(rename = "packageContent")]
+    content: Cow<'a, str>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -93,8 +95,6 @@ struct PackageInfoCatalogEntry<'a> {
     // #[serde(rename = "@id")]
     // url: Cow<'a, str>,
     listed: bool,
-    #[serde(rename = "packageContent")]
-    content: Cow<'a, str>,
     version: Cow<'a, str>,
 }
 
@@ -120,6 +120,8 @@ pub fn download_nethost_from_nuget() -> Result<PathBuf, Box<dyn std::error::Erro
         _ => panic!("platform not supported."),
     };
 
+    cargo_emit::rerun_if_env_changed!("NETHOST_NUGET_INDEX_URL");
+
     let runtime_dir = Path::new(&env::var("OUT_DIR")?)
         .join("nethost")
         .join(target);
@@ -137,18 +139,27 @@ pub fn download_nethost_from_nuget() -> Result<PathBuf, Box<dyn std::error::Erro
 pub fn download_nethost(target: &str, target_path: &Path) -> Result<(), Box<dyn Error>> {
     let client = ureq::agent();
 
+    let index_url = env::var("NETHOST_NUGET_INDEX_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "https://api.nuget.org/v3/index.json".to_string());
+
     let index = client
-        .get("https://api.nuget.org/v3/index.json")
+        .get(&index_url)
         .call()
-        .expect("Failed to query nuget.org index for nethost package. Are you connected to the internet?")
+        .expect(
+            "Failed to query nuget index for nethost package. Are you connected to the internet?",
+        )
         .body_mut()
         .read_json::<ResourceIndex>()
-        .expect("Failed to parse json response from nuget.org.");
+        .expect("Failed to parse json response from nuget.");
     let registrations_base_url = index
         .resources
         .into_iter()
-        .find(|res| res.r#type == "RegistrationsBaseUrl")
-        .expect("Unable to find nuget.org query endpoint.")
+        .find(|res| {
+            res.r#type == "RegistrationsBaseUrl" || res.r#type.starts_with("RegistrationsBaseUrl/")
+        })
+        .expect("Unable to find nuget query endpoint.")
         .url;
 
     let package_info = client
@@ -156,10 +167,10 @@ pub fn download_nethost(target: &str, target_path: &Path) -> Result<(), Box<dyn 
             "{registrations_base_url}runtime.{target}.microsoft.netcore.dotnetapphost/index.json"
         ))
         .call()
-        .expect("Failed to find package on nuget.org.")
+        .expect("Failed to find package on nuget.")
         .body_mut()
         .read_json::<PackageInfoIndex>()
-        .expect("Failed to parse json response from nuget.org.")
+        .expect("Failed to parse json response from nuget.")
         .pages
         .into_iter()
         .max_by_key(|page| Version::from_str(page.upper.as_ref()).unwrap())
@@ -171,7 +182,7 @@ pub fn download_nethost(target: &str, target_path: &Path) -> Result<(), Box<dyn 
         .expect("Failed to retrieve package page.")
         .body_mut()
         .read_json::<PackageInfoCatalogPageResponse>()
-        .expect("Failed to parse json page response from nuget.org.");
+        .expect("Failed to parse json page response from nuget.");
 
     let package_pages = match package_response {
         PackageInfoCatalogPageResponse::Page(page) => vec![page],
@@ -181,9 +192,8 @@ pub fn download_nethost(target: &str, target_path: &Path) -> Result<(), Box<dyn 
     let package_page = package_pages
         .into_iter()
         .flat_map(|page| page.items.into_iter())
-        .map(|e| e.inner)
-        .filter(|e| e.listed)
-        .max_by_key(|e| Version::from_str(e.version.as_ref()).unwrap())
+        .filter(|e| e.inner.listed)
+        .max_by_key(|e| Version::from_str(e.inner.version.as_ref()).unwrap())
         .unwrap();
 
     let mut package_content_response = client
