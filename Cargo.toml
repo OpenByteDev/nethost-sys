@@ -17,16 +17,17 @@ build = "build/mod.rs"
 coreclr-hosting-shared = "0.1"
 
 [build-dependencies]
+anyhow = { version = "1.0", optional = true }
 build-target = { version = "0.8", optional = true }
 cargo-emit = { version = "0.2", optional = true }
 ureq = { version = "3.5", features = ["json"], optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
-semver = { version = "1.0", optional = true }
+lenient_version = { version = "0.4", features = ["serde"], optional = true }
 zip = { version = "9.8", optional = true }
 
 [features]
 default = ["link-cxx"]
-download-nuget = ["dep:build-target", "dep:cargo-emit", "ureq", "serde", "serde_json", "semver", "zip"]
+download-nuget = ["anyhow", "build-target", "cargo-emit", "ureq", "serde", "serde_json", "lenient_version", "zip"]
 # Link the C++ standard library, needed by nethost <= 10.0 on Linux and macOS.
 link-cxx = []
