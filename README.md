@@ -12,6 +12,10 @@ FFI bindings for [nethost](https://github.com/dotnet/runtime/blob/main/docs/desi
 
 Supports automatically downloading the latest version of the [nethost](https://github.com/dotnet/runtime/blob/main/docs/design/features/host-components.md#components-of-the-hosting) library from [NuGet](https://www.nuget.org/packages/Microsoft.NETCore.DotNetHost/) with the `download-nuget` feature.
 
+### Environment variables
+- `NETHOST_DIR` - path to a local directory containing the nethost library (skips downloading from NuGet).
+- `NETHOST_NUGET_INDEX_URL` - custom NuGet v3 service index URL for `download-nuget` (defaults to `https://api.nuget.org/v3/index.json`).
+
 ### Related crates
 - [hostfxr-sys](https://crates.io/crates/hostfxr-sys) - bindings for the hostfxr library.
 - [coreclr-hosting-shared](https://crates.io/crates/coreclr-hosting-shared) - shared bindings between this crate and [hostfxr-sys](https://crates.io/crates/hostfxr-sys).
