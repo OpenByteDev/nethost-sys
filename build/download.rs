@@ -5,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::Context;
 use build_target::{Arch, Env, Os};
 use serde::{Deserialize, de::DeserializeOwned};
 use zip::ZipArchive;
@@ -89,7 +88,7 @@ struct CatalogEntry {
     // many more ...
 }
 
-pub fn download_nethost_for_build_target() -> anyhow::Result<PathBuf> {
+pub fn download_nethost_for_build_target() -> PathBuf {
     let os = Os::target();
     let arch = Arch::target();
     let env = Env::target();
@@ -111,41 +110,42 @@ pub fn download_nethost_for_build_target() -> anyhow::Result<PathBuf> {
         _ => panic!("platform not supported."),
     };
 
-    let runtime_dir = Path::new(&env::var("OUT_DIR")?)
+    cargo_emit::rerun_if_env_changed!("NETHOST_NUGET_INDEX_URL");
+
+    let runtime_dir = Path::new(&env::var("OUT_DIR").expect("OUT_DIR is not set"))
         .join("nethost")
         .join(target);
-    if !runtime_dir.exists() || runtime_dir.read_dir()?.next().is_none() {
-        download_nethost_for_target(target, &runtime_dir).context("Failed to download nethost")?;
+    if !runtime_dir.exists()
+        || runtime_dir
+            .read_dir()
+            .expect("Failed to read runtime directory")
+            .next()
+            .is_none()
+    {
+        download_nethost_for_target(target, &runtime_dir);
     }
 
     cargo_emit::rerun_if_changed!(runtime_dir.to_str().unwrap());
     cargo_emit::rustc_link_search!(runtime_dir.to_str().unwrap());
 
-    Ok(runtime_dir)
+    runtime_dir
 }
 
-
-fn download_nethost_for_target(target: &str, target_path: &Path) -> anyhow::Result<()> {
-    let archive = download_nethost_package(target)
-        .context("Failed to download nethost package")?;
-    extract_nethost_from_package(target, &archive, target_path)
-        .context("Failed to extract nethost from package")?;
-    Ok(())
+fn download_nethost_for_target(target: &str, target_path: &Path) {
+    let archive = download_nethost_package(target);
+    extract_nethost_from_package(target, &archive, target_path);
 }
 
-fn get_as_json<T: DeserializeOwned>(client: &ureq::Agent, url: &str) -> anyhow::Result<T> {
-    let mut response = client
-        .get(url)
-        .call()
-        .with_context(|| format!("Fetching {}", url))?;
+fn get_as_json<T: DeserializeOwned>(client: &ureq::Agent, url: &str) -> T {
+    let mut response = client.get(url).call().expect(&format!("Failed to fetch {}", url));
     let json = response
         .body_mut()
         .read_json::<T>()
-        .with_context(|| format!("Parsing JSON from {}", url))?;
-    Ok(json)
+        .expect(&format!("Failed to parse JSON from {}", url));
+    json
 }
 
-fn download_nethost_package(target: &str) -> anyhow::Result<Vec<u8>> {
+fn download_nethost_package(target: &str) -> Vec<u8> {
     let client = ureq::agent();
 
     let index_url = env::var("NETHOST_NUGET_INDEX_URL")
@@ -153,13 +153,12 @@ fn download_nethost_package(target: &str) -> anyhow::Result<Vec<u8>> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "https://api.nuget.org/v3/index.json".to_string());
 
-    let index = get_as_json::<ServiceIndex>(&client, &index_url)
-        .with_context(|| "Failed to query nuget service index")?;
+    let index = get_as_json::<ServiceIndex>(&client, &index_url);
     let registrations_base_url = index
         .resources
         .into_iter()
         .find(|res| res.r#type.starts_with("RegistrationsBaseUrl"))
-        .context("Missing metadata endpoint (RegistrationsBaseUrl)")?
+        .expect("Missing metadata endpoint (RegistrationsBaseUrl)")
         .url
         .trim_end_matches("/")
         .to_string();
@@ -169,17 +168,15 @@ fn download_nethost_package(target: &str) -> anyhow::Result<Vec<u8>> {
         &client,
         &format!("{registrations_base_url}/{nethost_package_id}/index.json"),
     )
-    .context("Failed to find nethost package")?
     .pages
     .into_iter()
     .max_by(|a, b| a.upper.cmp(&b.upper))
-    .context("No pages found for nethost package")?;
+    .expect("No pages found for nethost package");
 
     if page.items.is_none() {
         // If the page has no inlined items, we need to fetch the page url;
         let page_url = page.url.as_ref();
-        page = get_as_json::<RegistrationPage>(&client, page_url)
-            .context("Failed to retrieve package page")?;
+        page = get_as_json::<RegistrationPage>(&client, page_url);
     }
 
     let package = page
@@ -188,26 +185,30 @@ fn download_nethost_package(target: &str) -> anyhow::Result<Vec<u8>> {
         .flatten()
         .filter(|l| l.catalog_entry.listed)
         .max_by(|a, b| a.catalog_entry.version.cmp(&b.catalog_entry.version))
-        .context("Package page has no items")?;
+        .expect("Package page has no items");
 
     let package_bytes = client
         .get(package.package_content)
         .call()
-        .context("Failed to download nuget package")?
-        .body_mut().read_to_vec()?;
+        .expect("Failed to download nethost nuget package")
+        .body_mut()
+        .read_to_vec()
+        .expect("Failed to read nethost nuget package");
 
-    Ok(package_bytes)
+    package_bytes
 }
 
-fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path: &Path) -> anyhow::Result<()> {
+fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path: &Path) {
     let reader = Cursor::new(package_bytes);
-    let mut archive = ZipArchive::new(reader).with_context( || "Failed to read package archive")?;
+    let mut archive = ZipArchive::new(reader).expect("Failed to read nethost package archive");
 
     let runtime_dir_path = format!("runtimes/{target}/native");
-    create_dir_all(&target_path)?;
+    create_dir_all(&target_path).expect("Failed to create output directory");
 
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
+        let mut file = archive
+            .by_index(i)
+            .expect("Failed to read entry from nethost package archive");
 
         let out_path = match file.enclosed_name() {
             Some(path) => path,
@@ -234,12 +235,16 @@ fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path:
             continue;
         }
 
-        let out_path = target_path.join(out_path.components().next_back().unwrap()).to_path_buf();
-        let mut out_file = File::create(&out_path)
-            .with_context(|| format!("Failed to create output file: {}", out_path.display()))?;
-        io::copy(&mut file, &mut out_file)
-            .with_context(|| format!("Failed to copy file contents: {}", out_path.display()))?;
+        let out_path = target_path
+            .join(out_path.components().next_back().unwrap())
+            .to_path_buf();
+        let mut out_file = File::create(&out_path).expect(&format!(
+            "Failed to create output file: {}",
+            out_path.display()
+        ));
+        io::copy(&mut file, &mut out_file).expect(&format!(
+            "Failed to copy nethost file: {}",
+            out_path.display()
+        ));
     }
-
-    Ok(())
 }

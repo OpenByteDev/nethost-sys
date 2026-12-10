@@ -1,5 +1,7 @@
 use std::{
-    cmp::Ordering, fmt::{self, Debug, Display, Formatter}, ops::Deref,
+    cmp::Ordering,
+    fmt::{self, Debug, Display, Formatter},
+    ops::Deref,
 };
 
 use lenient_version::Version;
@@ -11,11 +13,11 @@ pub struct OwnedVersion {
 }
 
 impl OwnedVersion {
-    pub fn parse(source: impl Into<String>) -> anyhow::Result<Self> {
+    pub fn parse(source: impl Into<String>) -> Result<Self, String> {
         let source = source.into();
         let s: &'static str = unsafe { &*(source.as_str() as *const str) };
-        let value = Version::parse(s)
-            .map_err(|e| anyhow::anyhow!("Failed to parse version '{}': {}", source, e))?;
+        let value =
+            Version::parse(s).map_err(|e| format!("Failed to parse version '{source}': {e}"))?;
         Ok(Self { value, source })
     }
 }
