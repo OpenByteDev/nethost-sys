@@ -17,8 +17,9 @@ build = "build/mod.rs"
 coreclr-hosting-shared = "0.1"
 
 [build-dependencies]
-build-target = { version = "0.8", optional = true }
 cargo-emit = "0.2"
+expect_with = "1.0"
+build-target = { version = "0.8", optional = true }
 ureq = { version = "3.5", features = ["json"], optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }

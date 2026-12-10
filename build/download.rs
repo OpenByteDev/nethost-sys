@@ -6,6 +6,7 @@ use std::{
 };
 
 use build_target::{Arch, Env, Os};
+use expect_with::ExpectWith;
 use serde::{Deserialize, de::DeserializeOwned};
 use zip::ZipArchive;
 
@@ -137,12 +138,15 @@ fn download_nethost_for_target(target: &str, target_path: &Path) {
 }
 
 fn get_as_json<T: DeserializeOwned>(client: &ureq::Agent, url: &str) -> T {
-    let mut response = client.get(url).call().expect(&format!("Failed to fetch {}", url));
-    let json = response
+    let mut response = client
+        .get(url)
+        .call()
+        .expect_with(|| format!("Failed to fetch {}", url));
+
+    response
         .body_mut()
         .read_json::<T>()
-        .expect(&format!("Failed to parse JSON from {}", url));
-    json
+        .expect_with(|| format!("Failed to parse JSON from {}", url))
 }
 
 fn download_nethost_package(target: &str) -> Vec<u8> {
@@ -187,15 +191,13 @@ fn download_nethost_package(target: &str) -> Vec<u8> {
         .max_by(|a, b| a.catalog_entry.version.cmp(&b.catalog_entry.version))
         .expect("Package page has no items");
 
-    let package_bytes = client
+    client
         .get(package.package_content)
         .call()
         .expect("Failed to download nethost nuget package")
         .body_mut()
         .read_to_vec()
-        .expect("Failed to read nethost nuget package");
-
-    package_bytes
+        .expect("Failed to read nethost nuget package")
 }
 
 fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path: &Path) {
@@ -203,7 +205,7 @@ fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path:
     let mut archive = ZipArchive::new(reader).expect("Failed to read nethost package archive");
 
     let runtime_dir_path = format!("runtimes/{target}/native");
-    create_dir_all(&target_path).expect("Failed to create output directory");
+    create_dir_all(target_path).expect("Failed to create output directory");
 
     for i in 0..archive.len() {
         let mut file = archive
@@ -238,13 +240,9 @@ fn extract_nethost_from_package(target: &str, package_bytes: &[u8], target_path:
         let out_path = target_path
             .join(out_path.components().next_back().unwrap())
             .to_path_buf();
-        let mut out_file = File::create(&out_path).expect(&format!(
-            "Failed to create output file: {}",
-            out_path.display()
-        ));
-        io::copy(&mut file, &mut out_file).expect(&format!(
-            "Failed to copy nethost file: {}",
-            out_path.display()
-        ));
+        let mut out_file = File::create(&out_path)
+            .expect_with(|| format!("Failed to create output file: {}", out_path.display()));
+        io::copy(&mut file, &mut out_file)
+            .expect_with(|| format!("Failed to copy nethost file: {}", out_path.display()));
     }
 }
