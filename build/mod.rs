@@ -4,9 +4,9 @@ mod download;
 mod owned_version;
 
 fn main() {
-    println!("cargo::rerun-if-env-changed=NETHOST_DIR");
+    cargo_emit::rerun_if_env_changed!("NETHOST_DIR");
     if let Some(dir) = std::env::var("NETHOST_DIR").ok().filter(|s| !s.is_empty()) {
-        println!("cargo::rustc-link-search={dir}");
+        cargo_emit::rustc_link_search!(dir);
         return;
     }
 
